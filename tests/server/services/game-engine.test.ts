@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
-import { GameEngine } from '@server/services/game-engine.js';
-import type { MissionPhase } from '@shared/types.js';
+import { GameEngine } from '@server/services/game-engine';
+import type { MissionPhase } from '@shared/types';
 
 describe('GameEngine', () => {
   let db: Database.Database;
