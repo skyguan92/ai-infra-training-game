@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { OfficeScene } from './scenes/OfficeScene';
 import { GAME_WIDTH, GAME_HEIGHT } from './config';
+import { mountReactOverlay } from './ui/ReactOverlay';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -22,5 +23,7 @@ const game = new Phaser.Game({
   },
   scene: [BootScene, OfficeScene],
 });
+
+mountReactOverlay();
 
 export default game;

@@ -77,6 +77,31 @@ export class OfficeScene extends Phaser.Scene {
       });
     });
 
+    // TAB key to open Solution Builder
+    const tabKey = this.input.keyboard!.addKey('TAB');
+    tabKey.on('down', (event: KeyboardEvent) => {
+      event.preventDefault(); // prevent browser tab switching
+      if (!this.dialogActive) {
+        window.dispatchEvent(new CustomEvent('overlay:open', { detail: { type: 'solution' } }));
+      }
+    });
+
+    // R key to open Research Terminal
+    const rKey = this.input.keyboard!.addKey('R');
+    rKey.on('down', () => {
+      if (!this.dialogActive) {
+        window.dispatchEvent(new CustomEvent('overlay:open', { detail: { type: 'research' } }));
+      }
+    });
+
+    // Sync dialogActive flag with overlay open/close
+    window.addEventListener('overlay:open', () => {
+      this.dialogActive = true;
+    });
+    window.addEventListener('overlay:close', () => {
+      this.dialogActive = false;
+    });
+
     // Set world bounds
     this.physics.world.setBounds(0, 0, GAME_WIDTH, GAME_HEIGHT);
   }
