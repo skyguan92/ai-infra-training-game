@@ -1,13 +1,8 @@
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { PlayerState, MissionPhase, MissionScript, MissionScore, Rating } from '../../../shared/types.js';
 import { getMissionsByChapter } from '../data/chapter1.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { initSchema as initDbSchema } from '../db.js';
 
 /** Ordered mission phases for progression */
 const PHASE_ORDER: MissionPhase[] = [
@@ -59,10 +54,7 @@ export class GameEngine {
    * Initialize the database schema from schema.sql.
    */
   async initSchema(): Promise<void> {
-    const schemaPath = path.join(__dirname, '..', 'data', 'schema.sql');
-    const schema = fs.readFileSync(schemaPath, 'utf-8');
-    // Run SQL schema statements
-    this.db.exec(schema);
+    initDbSchema(this.db);
   }
 
   /**
@@ -130,24 +122,6 @@ export class GameEngine {
       throw new Error(`Player not found: ${playerId}`);
     }
 
-    // Save mission result
-    const resultId = crypto.randomUUID();
-    this.db.prepare(`
-      INSERT INTO mission_results (id, player_id, mission_id, technical_fit, cost_reasoning, presentation, research_depth, total, rating, feedback)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      resultId,
-      playerId,
-      score.missionId,
-      score.technicalFit,
-      score.costReasoning,
-      score.presentationPerformance,
-      score.researchDepth,
-      score.total,
-      score.rating,
-      score.feedback,
-    );
-
     // Calculate EXP and reputation changes
     const expGain = EXP_PER_RATING[score.rating];
     const repGain = REP_PER_RATING[score.rating];
@@ -179,24 +153,44 @@ export class GameEngine {
       completedMissions.push(score.missionId);
     }
 
-    // Update player state — clear mission, update stats
-    this.db.prepare(`
-      UPDATE players
-      SET exp = ?, level = ?, title = ?, exp_to_next_level = ?,
-          reputation = ?, knowledge_nodes = ?, completed_missions = ?,
-          current_mission = NULL, current_phase = NULL,
-          updated_at = datetime('now')
-      WHERE id = ?
-    `).run(
-      newExp,
-      newLevel,
-      newTitle,
-      newExpToNext,
-      newReputation,
-      JSON.stringify(mergedNodes),
-      JSON.stringify(completedMissions),
-      playerId,
-    );
+    // Atomic transaction: save result + update player in one go
+    const tx = this.db.transaction(() => {
+      const resultId = crypto.randomUUID();
+      this.db.prepare(`
+        INSERT INTO mission_results (id, player_id, mission_id, technical_fit, cost_reasoning, presentation, research_depth, total, rating, feedback)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        resultId,
+        playerId,
+        score.missionId,
+        score.technicalFit,
+        score.costReasoning,
+        score.presentationPerformance,
+        score.researchDepth,
+        score.total,
+        score.rating,
+        score.feedback,
+      );
+
+      this.db.prepare(`
+        UPDATE players
+        SET exp = ?, level = ?, title = ?, exp_to_next_level = ?,
+            reputation = ?, knowledge_nodes = ?, completed_missions = ?,
+            current_mission = NULL, current_phase = NULL,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(
+        newExp,
+        newLevel,
+        newTitle,
+        newExpToNext,
+        newReputation,
+        JSON.stringify(mergedNodes),
+        JSON.stringify(completedMissions),
+        playerId,
+      );
+    });
+    tx();
   }
 
   /**
