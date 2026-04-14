@@ -157,9 +157,15 @@ export class OfficeScene extends Phaser.Scene {
       } catch { /* ignore */ }
     }
 
+    this.dialogBox.clearMessage();
     try {
-      const response = await api.chatNPC(npcRole, 'Hello!', gameState.currentMissionId);
-      this.dialogBox.showResponse(response);
+      await api.chatNPCStream(npcRole, 'Hello!', gameState.currentMissionId, {
+        onToken: (token) => this.dialogBox.appendToken(token),
+        onRefs: (refs) => this.dialogBox.showDocRefs(refs),
+        onSuggestions: (suggestions) => this.dialogBox.showSuggestionTags(suggestions),
+        onDone: () => {},
+        onError: (err) => console.error('Stream error:', err),
+      });
     } catch (_err) {
       this.dialogBox.showResponse({
         message: 'Connection error. Is the server running?',
@@ -170,15 +176,15 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   private async sendMessage(text: string) {
-    // Show loading state
-    this.dialogBox.showResponse({
-      message: '...',
-      docReferences: [],
-      suggestions: [],
-    });
+    this.dialogBox.clearMessage();
     try {
-      const response = await api.chatNPC(this.dialogBox.getNPCRole(), text, gameState.currentMissionId);
-      this.dialogBox.showResponse(response);
+      await api.chatNPCStream(this.dialogBox.getNPCRole(), text, gameState.currentMissionId, {
+        onToken: (token) => this.dialogBox.appendToken(token),
+        onRefs: (refs) => this.dialogBox.showDocRefs(refs),
+        onSuggestions: (suggestions) => this.dialogBox.showSuggestionTags(suggestions),
+        onDone: () => {},
+        onError: (err) => console.error('Stream error:', err),
+      });
     } catch (_err) {
       this.dialogBox.showResponse({
         message: 'Connection error. Is the server running?',

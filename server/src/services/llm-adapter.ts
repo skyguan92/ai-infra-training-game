@@ -11,6 +11,7 @@ export interface LLMChatOptions {
 export interface LLMResponse {
   content: string;
   toolCalls: LLMToolCall[];
+  reasoningContent?: string;
 }
 
 export interface LLMAdapter {
@@ -20,4 +21,16 @@ export interface LLMAdapter {
     tools: LLMToolDefinition[],
     options?: LLMChatOptions,
   ): Promise<LLMResponse>;
+  chatStream?(
+    messages: LLMMessage[],
+    tools: LLMToolDefinition[],
+    options?: LLMChatOptions,
+  ): AsyncIterable<LLMStreamChunk>;
+}
+
+export interface LLMStreamChunk {
+  type: 'content' | 'tool_call' | 'done';
+  content?: string;
+  toolCall?: LLMToolCall;
+  reasoningContent?: string;
 }

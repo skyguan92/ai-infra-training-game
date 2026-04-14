@@ -39,5 +39,37 @@ export function createDialogRouter(npcService: NPCService): Router {
     }
   });
 
+  // POST /chat/stream — streaming NPC dialog via SSE
+  router.post('/chat/stream', async (req, res) => {
+    try {
+      const { npcRole, playerMessage, missionId } = req.body;
+      if (!npcRole || !VALID_NPC_ROLES.includes(npcRole as NPCRole)) {
+        res.status(400).json({ error: 'Invalid npcRole' });
+        return;
+      }
+      if (!playerMessage || typeof playerMessage !== 'string') {
+        res.status(400).json({ error: 'playerMessage is required' });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+
+      for await (const event of npcService.chatStream(npcRole as NPCRole, playerMessage, missionId ?? null)) {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      }
+
+      res.end();
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ error: (err as Error).message });
+      } else {
+        res.write(`data: ${JSON.stringify({ type: 'error', data: (err as Error).message })}\n\n`);
+        res.end();
+      }
+    }
+  });
+
   return router;
 }

@@ -5,9 +5,9 @@ import type {
   ChatCompletionMessageToolCall,
 } from 'openai/resources/chat/completions.js';
 import type { LLMMessage, LLMToolDefinition, LLMToolCall } from '../types.js';
-import type { LLMAdapter, LLMChatOptions, LLMResponse } from './llm-adapter.js';
+import type { LLMAdapter, LLMChatOptions, LLMResponse, LLMStreamChunk } from './llm-adapter.js';
 
-const KIMI_BASE_URL = 'https://api.moonshot.cn/v1';
+const DEFAULT_BASE_URL = 'https://api.moonshot.cn/v1';
 const DEFAULT_MODEL = 'moonshot-v1-8k';
 
 export class KimiProvider implements LLMAdapter {
@@ -21,10 +21,14 @@ export class KimiProvider implements LLMAdapter {
     }
 
     this.defaultModel = process.env.KIMI_MODEL ?? DEFAULT_MODEL;
+    const baseURL = process.env.KIMI_BASE_URL ?? DEFAULT_BASE_URL;
 
     this.client = new OpenAI({
       apiKey,
-      baseURL: KIMI_BASE_URL,
+      baseURL,
+      defaultHeaders: {
+        'User-Agent': 'claude-code/1.0.0',
+      },
     });
   }
 
@@ -62,11 +66,64 @@ export class KimiProvider implements LLMAdapter {
 
     const choice = completion.choices[0];
     const rawToolCalls = choice.message.tool_calls ?? [];
+    // Capture reasoning_content for models that support thinking (e.g., kimi-for-coding)
+    const reasoningContent = (choice.message as unknown as Record<string, unknown>).reasoning_content as string | undefined;
 
     return {
       content: choice.message.content ?? '',
       toolCalls: rawToolCalls.map((tc: ChatCompletionMessageToolCall) => this.mapToolCall(tc)),
+      reasoningContent: reasoningContent ?? undefined,
     };
+  }
+
+  async *chatStream(
+    messages: LLMMessage[],
+    tools: LLMToolDefinition[],
+    options?: LLMChatOptions,
+  ): AsyncIterable<LLMStreamChunk> {
+    const model = options?.model ?? this.defaultModel;
+
+    const stream = await this.client.chat.completions.create({
+      model,
+      messages: this.mapMessages(messages),
+      tools: tools.length > 0 ? this.mapTools(tools) : undefined,
+      temperature: options?.temperature,
+      max_tokens: options?.maxTokens,
+      stream: true,
+    });
+
+    const toolCallAccumulator: Map<number, { id: string; name: string; args: string }> = new Map();
+
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta;
+      if (!delta) continue;
+
+      // Content tokens
+      if (delta.content) {
+        yield { type: 'content', content: delta.content };
+      }
+
+      // Tool call deltas — accumulate until complete
+      if (delta.tool_calls) {
+        for (const tc of delta.tool_calls) {
+          const existing = toolCallAccumulator.get(tc.index) ?? { id: '', name: '', args: '' };
+          if (tc.id) existing.id = tc.id;
+          if (tc.function?.name) existing.name = tc.function.name;
+          if (tc.function?.arguments) existing.args += tc.function.arguments;
+          toolCallAccumulator.set(tc.index, existing);
+        }
+      }
+    }
+
+    // Emit accumulated tool calls at the end
+    for (const [, tc] of toolCallAccumulator) {
+      yield {
+        type: 'tool_call',
+        toolCall: { id: tc.id, type: 'function', function: { name: tc.name, arguments: tc.args } },
+      };
+    }
+
+    yield { type: 'done' };
   }
 
   private mapMessages(messages: LLMMessage[]): ChatCompletionMessageParam[] {
@@ -80,7 +137,7 @@ export class KimiProvider implements LLMAdapter {
       }
 
       if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
-        return {
+        const assistantMsg: Record<string, unknown> = {
           role: 'assistant',
           content: msg.content,
           tool_calls: msg.toolCalls.map((tc) => ({
@@ -92,6 +149,11 @@ export class KimiProvider implements LLMAdapter {
             },
           })),
         };
+        // Preserve reasoning_content for thinking models (kimi-for-coding)
+        if (msg.reasoningContent) {
+          assistantMsg.reasoning_content = msg.reasoningContent;
+        }
+        return assistantMsg as unknown as ChatCompletionMessageParam;
       }
 
       return {

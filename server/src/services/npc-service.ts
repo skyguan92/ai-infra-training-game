@@ -1,4 +1,4 @@
-import type { LLMAdapter, LLMResponse } from './llm-adapter.js';
+import type { LLMAdapter, LLMResponse, LLMStreamChunk } from './llm-adapter.js';
 import type { KnowledgeRetriever, SearchResult } from '../knowledge/retriever.js';
 import type { NPCRole, LLMMessage, LLMToolDefinition, DialogResponse } from '../types.js';
 import { NPC_PERSONAS } from '../data/npc-personas.js';
@@ -77,6 +77,7 @@ export class NPCService {
         role: 'assistant',
         content: response.content,
         toolCalls: response.toolCalls,
+        reasoningContent: response.reasoningContent,
       };
       messages.push(assistantMsg);
 
@@ -144,6 +145,108 @@ export class NPCService {
       docReferences,
       suggestions,
     };
+  }
+
+  /**
+   * Streaming chat — resolves tool calls non-streaming, then streams the final response.
+   * Yields SSE-formatted events: { type: 'token'|'refs'|'done', data }
+   */
+  async *chatStream(
+    npcRole: NPCRole,
+    playerMessage: string,
+    missionId: string | null,
+  ): AsyncIterable<{ type: string; data: string }> {
+    const persona = NPC_PERSONAS[npcRole];
+    if (!persona) throw new Error(`Unknown NPC role: ${npcRole}`);
+
+    const history = this.conversationHistory.get(npcRole) ?? [];
+    const systemMessage: LLMMessage = {
+      role: 'system',
+      content: missionId
+        ? `${persona.systemPrompt}\n\n[Active Mission: ${missionId}]`
+        : persona.systemPrompt,
+    };
+    const playerMsg: LLMMessage = { role: 'user', content: playerMessage };
+    const messages: LLMMessage[] = [systemMessage, ...history, playerMsg];
+
+    // Resolve tool calls non-streaming first (tool calls need full response to execute)
+    const allSearchResults: SearchResult[] = [];
+    let response: LLMResponse;
+    let rounds = 0;
+
+    response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL]);
+    rounds++;
+
+    while (response.toolCalls.length > 0 && rounds <= MAX_TOOL_ROUNDS) {
+      const assistantMsg: LLMMessage = {
+        role: 'assistant',
+        content: response.content,
+        toolCalls: response.toolCalls,
+        reasoningContent: response.reasoningContent,
+      };
+      messages.push(assistantMsg);
+
+      for (const toolCall of response.toolCalls) {
+        if (toolCall.function.name === 'search_docs') {
+          const args = JSON.parse(toolCall.function.arguments);
+          const results = this.retriever.search(args.query, {
+            directories: persona.accessibleDirectories,
+          });
+          allSearchResults.push(...results);
+
+          const formattedResults = results.length > 0
+            ? results.map((r) => `[${r.filePath}] ${r.title}\n${r.content}`).join('\n\n---\n\n')
+            : 'No results found.';
+
+          messages.push({ role: 'tool', content: formattedResults, toolCallId: toolCall.id });
+        }
+      }
+
+      response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL]);
+      rounds++;
+    }
+
+    // If tool calls resolved to a final response (non-streaming), or no streaming support
+    const docReferences = [...new Set(allSearchResults.map((r) => r.filePath))];
+
+    if (!this.llm.chatStream || response.toolCalls.length > 0) {
+      // Fallback: yield entire response at once
+      yield { type: 'token', data: response.content };
+      yield { type: 'refs', data: JSON.stringify(docReferences) };
+      yield { type: 'done', data: '' };
+    } else {
+      // Stream the final response (no more tool calls)
+      let fullContent = '';
+      for await (const chunk of this.llm.chatStream(messages, [], undefined)) {
+        if (chunk.type === 'content' && chunk.content) {
+          fullContent += chunk.content;
+          yield { type: 'token', data: chunk.content };
+        }
+      }
+      yield { type: 'refs', data: JSON.stringify(docReferences) };
+      const suggestions = parseSuggestions(fullContent);
+      yield { type: 'suggestions', data: JSON.stringify(suggestions) };
+      yield { type: 'done', data: '' };
+
+      // Update history with full response
+      history.push(playerMsg);
+      history.push({ role: 'assistant', content: fullContent });
+      if (history.length > MAX_HISTORY_MESSAGES) {
+        history.splice(0, history.length - MAX_HISTORY_MESSAGES);
+      }
+      this.conversationHistory.set(npcRole, history);
+      return;
+    }
+
+    // Update history for non-streaming path
+    const suggestions = parseSuggestions(response.content);
+    yield { type: 'suggestions', data: JSON.stringify(suggestions) };
+    history.push(playerMsg);
+    history.push({ role: 'assistant', content: response.content });
+    if (history.length > MAX_HISTORY_MESSAGES) {
+      history.splice(0, history.length - MAX_HISTORY_MESSAGES);
+    }
+    this.conversationHistory.set(npcRole, history);
   }
 }
 

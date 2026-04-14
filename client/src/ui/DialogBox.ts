@@ -179,6 +179,54 @@ export class DialogBox extends Phaser.GameObjects.Container {
     this.suggestionTexts = [];
   }
 
+  /** Append a token to the message text (for streaming mode) */
+  appendToken(token: string) {
+    if (this.typewriterTimer) {
+      this.typewriterTimer.destroy();
+      this.typewriterTimer = null;
+    }
+    this.fullMessage += token;
+    this.messageText.setText(this.fullMessage);
+  }
+
+  /** Clear message text for a new streaming response */
+  clearMessage() {
+    if (this.typewriterTimer) {
+      this.typewriterTimer.destroy();
+      this.typewriterTimer = null;
+    }
+    this.fullMessage = '';
+    this.messageText.setText('');
+    this.docRefText.setText('');
+    this.clearSuggestions();
+  }
+
+  /** Show doc references */
+  showDocRefs(refs: string[]) {
+    if (refs.length > 0) {
+      this.docRefText.setText('Refs: ' + refs.join(' | '));
+    }
+  }
+
+  /** Show suggestion tags */
+  showSuggestionTags(suggestions: string[]) {
+    this.clearSuggestions();
+    let xOffset = PADDING;
+    suggestions.forEach((suggestion, index) => {
+      const label = `[${index + 1}] ${suggestion}`;
+      const tag = this.scene.add.text(xOffset, BOX_Y + 158, label, {
+        fontSize: '11px', color: '#88aaff', backgroundColor: '#222244', padding: { x: 6, y: 3 },
+      });
+      tag.setInteractive({ useHandCursor: true });
+      tag.on('pointerover', () => tag.setColor('#ffcc00'));
+      tag.on('pointerout', () => tag.setColor('#88aaff'));
+      tag.on('pointerdown', () => { if (this.onSuggestionClick) this.onSuggestionClick(suggestion); });
+      this.add(tag);
+      this.suggestionTexts.push(tag);
+      xOffset += tag.width + 10;
+    });
+  }
+
   /** Close the dialog box */
   close() {
     if (this.typewriterTimer) {

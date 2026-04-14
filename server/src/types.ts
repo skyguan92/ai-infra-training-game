@@ -26,6 +26,7 @@ export interface LLMMessage {
   content: string;
   toolCallId?: string;
   toolCalls?: LLMToolCall[];
+  reasoningContent?: string;
 }
 
 export interface LLMToolCall {

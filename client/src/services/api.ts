@@ -55,6 +55,60 @@ export const api = {
       body: JSON.stringify({ npcRole, playerMessage, missionId }),
     }),
 
+  /**
+   * Streaming NPC chat via SSE. Calls onToken for each content chunk,
+   * onRefs when doc references arrive, onSuggestions for follow-ups, and onDone at the end.
+   */
+  chatNPCStream: async (
+    npcRole: string,
+    playerMessage: string,
+    missionId: string | null,
+    callbacks: {
+      onToken: (token: string) => void;
+      onRefs?: (refs: string[]) => void;
+      onSuggestions?: (suggestions: string[]) => void;
+      onDone: () => void;
+      onError?: (err: string) => void;
+    },
+  ) => {
+    const res = await fetch('/api/dialog/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ npcRole, playerMessage, missionId }),
+    });
+
+    if (!res.ok || !res.body) {
+      callbacks.onError?.(`API error: ${res.status}`);
+      callbacks.onDone();
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        try {
+          const event = JSON.parse(line.slice(6));
+          if (event.type === 'token') callbacks.onToken(event.data);
+          else if (event.type === 'refs') callbacks.onRefs?.(JSON.parse(event.data));
+          else if (event.type === 'suggestions') callbacks.onSuggestions?.(JSON.parse(event.data));
+          else if (event.type === 'done') callbacks.onDone();
+          else if (event.type === 'error') callbacks.onError?.(event.data);
+        } catch { /* skip malformed events */ }
+      }
+    }
+  },
+
   // Research
   research: (query: string, playerId: string, missionId: string | null) =>
     request<{ summary: string; sources: { title: string; url: string; snippet: string }[] }>(
