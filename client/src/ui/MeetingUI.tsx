@@ -175,6 +175,30 @@ export function MeetingUI({ missionId, proposalSummary, onClose }: MeetingProps)
         <div ref={bottomRef} />
       </div>
 
+      {/* End Meeting button after enough turns */}
+      {turns.length >= 4 && !loading && (
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+          <button
+            onClick={() => {
+              window.dispatchEvent(new Event('meeting:complete'));
+              onClose();
+            }}
+            style={{
+              padding: '8px 20px',
+              background: '#44cc88',
+              border: 'none',
+              borderRadius: 4,
+              color: '#fff',
+              cursor: 'pointer',
+              fontSize: 13,
+              fontWeight: 'bold',
+            }}
+          >
+            End Meeting & Get Score
+          </button>
+        </div>
+      )}
+
       {/* Input */}
       <div style={{ display: 'flex', gap: 8 }}>
         <input

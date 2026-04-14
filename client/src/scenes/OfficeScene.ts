@@ -4,6 +4,7 @@ import { NPC } from '../entities/NPC';
 import { DialogBox } from '../ui/DialogBox';
 import { HUD } from '../ui/HUD';
 import { api } from '../services/api';
+import { gameState } from '../services/gameState';
 import { GAME_WIDTH, GAME_HEIGHT, NPC_CONFIGS, ROOMS } from '../config';
 
 export class OfficeScene extends Phaser.Scene {
@@ -14,7 +15,6 @@ export class OfficeScene extends Phaser.Scene {
   private dialogBox!: DialogBox;
   private dialogActive: boolean = false;
   private hud!: HUD;
-  private playerState = { level: 1, title: 'Junior Consultant', exp: 0, expToNext: 100, chapter: 1, reputation: 0 };
 
   constructor() { super('OfficeScene'); }
 
@@ -38,7 +38,11 @@ export class OfficeScene extends Phaser.Scene {
 
     // Create HUD overlay
     this.hud = new HUD(this);
-    this.hud.update(this.playerState);
+    if (gameState.player) {
+      this.hud.update(gameState.player);
+    } else {
+      this.hud.update({ level: 1, title: 'Junior Consultant', exp: 0, expToNext: 100, chapter: 1, reputation: 0 });
+    }
 
     // Create dialog box
     this.dialogBox = new DialogBox(this);
@@ -102,6 +106,19 @@ export class OfficeScene extends Phaser.Scene {
       this.dialogActive = false;
     });
 
+    // Listen for mission completion from meeting
+    window.addEventListener('meeting:complete', async () => {
+      try {
+        await gameState.advancePhase(); // to 'scored'
+        await gameState.refresh();
+        if (gameState.player) {
+          this.hud.update(gameState.player);
+        }
+      } catch (err) {
+        console.error('Mission completion error:', err);
+      }
+    });
+
     // Set world bounds
     this.physics.world.setBounds(0, 0, GAME_WIDTH, GAME_HEIGHT);
   }
@@ -124,8 +141,24 @@ export class OfficeScene extends Phaser.Scene {
   private async openDialog(npcRole: string, npcName: string) {
     this.dialogActive = true;
     this.dialogBox.open(npcName, npcRole);
+
+    // Director special behavior: start a mission if none active
+    if (npcRole === 'director' && !gameState.currentMissionId) {
+      try {
+        const mission = gameState.missions.find(
+          m => !gameState.player?.completedMissions.includes(m.id)
+        );
+        if (mission) {
+          await gameState.startMission(mission.id);
+          if (gameState.player) {
+            this.hud.update(gameState.player);
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
     try {
-      const response = await api.chatNPC(npcRole, 'Hello!', null);
+      const response = await api.chatNPC(npcRole, 'Hello!', gameState.currentMissionId);
       this.dialogBox.showResponse(response);
     } catch (_err) {
       this.dialogBox.showResponse({
@@ -144,7 +177,7 @@ export class OfficeScene extends Phaser.Scene {
       suggestions: [],
     });
     try {
-      const response = await api.chatNPC(this.dialogBox.getNPCRole(), text, null);
+      const response = await api.chatNPC(this.dialogBox.getNPCRole(), text, gameState.currentMissionId);
       this.dialogBox.showResponse(response);
     } catch (_err) {
       this.dialogBox.showResponse({

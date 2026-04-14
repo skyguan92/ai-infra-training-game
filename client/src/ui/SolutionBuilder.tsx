@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
+import { gameState } from '../services/gameState';
 import type { ProposalConfig, ProposalEstimate } from '@shared/types';
 
 const HARDWARE_OPTIONS = [
@@ -228,8 +229,9 @@ export function SolutionBuilder({ onClose }: Props) {
           style={{ ...buttonStyle, background: '#44cc88' }}
           onClick={() => {
             const proposalSummary = `Hardware: ${config.hardwareId} x${config.hardwareQuantity}, Framework: ${config.frameworkId}, Mode: ${config.deploymentMode}. ${config.highlights}`;
+            const missionId = gameState.currentMissionId || 'ch1_mission1';
             window.dispatchEvent(new CustomEvent('overlay:meeting', {
-              detail: { missionId: 'ch1_mission1', proposalSummary },
+              detail: { missionId, proposalSummary },
             }));
           }}
         >
