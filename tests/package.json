@@ -1,0 +1,14 @@
+{
+  "name": "ai-infra-training-game-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^3.0.4",
+    "typescript": "^5.7.3"
+  }
+}

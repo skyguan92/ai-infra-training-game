@@ -1,0 +1,17 @@
+{
+  "name": "ai-infra-training-game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A pixel-art browser RPG teaching AI inference infrastructure pre-sales",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:client\" \"npm run dev:server\"",
+    "dev:client": "npm -C client run dev",
+    "dev:server": "npm -C server run dev",
+    "build": "npm -C client run build",
+    "test": "npm -C tests run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}
