@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Player } from '../entities/Player';
 import { NPC } from '../entities/NPC';
 import { DialogBox } from '../ui/DialogBox';
+import { HUD } from '../ui/HUD';
 import { api } from '../services/api';
 import { GAME_WIDTH, GAME_HEIGHT, NPC_CONFIGS, ROOMS } from '../config';
 
@@ -12,6 +13,8 @@ export class OfficeScene extends Phaser.Scene {
   private nearestNPC: NPC | null = null;
   private dialogBox!: DialogBox;
   private dialogActive: boolean = false;
+  private hud!: HUD;
+  private playerState = { level: 1, title: 'Junior Consultant', exp: 0, expToNext: 100, chapter: 1, reputation: 0 };
 
   constructor() { super('OfficeScene'); }
 
@@ -32,6 +35,10 @@ export class OfficeScene extends Phaser.Scene {
 
     // Create player in center
     this.player = new Player(this, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 80);
+
+    // Create HUD overlay
+    this.hud = new HUD(this);
+    this.hud.update(this.playerState);
 
     // Create dialog box
     this.dialogBox = new DialogBox(this);
