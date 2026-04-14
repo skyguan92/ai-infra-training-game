@@ -9,6 +9,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     super(scene, x, y, 'player');
     scene.add.existing(this);
     scene.physics.add.existing(this);
+    this.setScale(1.1);
+    this.setDepth(5);
     this.setCollideWorldBounds(true);
 
     // Setup input

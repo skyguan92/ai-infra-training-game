@@ -5,6 +5,8 @@ import type {
   DialogResponse,
   ProposalConfig,
   ProposalEstimate,
+  ProposalReview,
+  MissionOutcome,
 } from '@shared/types';
 
 const BASE = '';  // Vite proxy handles /api -> localhost:3001
@@ -111,7 +113,7 @@ export const api = {
 
   // Research
   research: (query: string, playerId: string, missionId: string | null) =>
-    request<{ summary: string; sources: { title: string; url: string; snippet: string }[] }>(
+    request<{ summary: string; sources: { title: string; url: string; snippet: string }[]; timestamp: number }>(
       '/api/research/search',
       {
         method: 'POST',
@@ -126,6 +128,22 @@ export const api = {
       body: JSON.stringify(proposal),
     }),
 
+  reviewSolution: (
+    missionId: string,
+    proposal: ProposalConfig,
+    consultedNpcRoles: string[],
+    researchQueries: string[],
+  ) =>
+    request<{
+      estimate: ProposalEstimate;
+      technicalFit: number;
+      costReasoning: number;
+      review: ProposalReview;
+    }>('/api/solution/review', {
+      method: 'POST',
+      body: JSON.stringify({ missionId, proposal, consultedNpcRoles, researchQueries }),
+    }),
+
   // Meeting
   startMeeting: (missionId: string, proposalSummary: string) =>
     request<{ message: string }>('/api/meeting/start', {
@@ -137,5 +155,23 @@ export const api = {
     request<{ message: string }>('/api/meeting/respond', {
       method: 'POST',
       body: JSON.stringify({ missionId, playerResponse }),
+    }),
+
+  completeMeeting: (
+    playerId: string,
+    missionId: string,
+    proposal: ProposalConfig,
+    consultedNpcRoles: string[],
+    directorReviewed: boolean,
+  ) =>
+    request<MissionOutcome & { player: PlayerState | null }>('/api/meeting/complete', {
+      method: 'POST',
+      body: JSON.stringify({
+        playerId,
+        missionId,
+        proposal,
+        consultedNpcRoles,
+        directorReviewed,
+      }),
     }),
 };

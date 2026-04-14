@@ -1,119 +1,157 @@
-import React, { useState } from 'react';
+import { ArrowUpRight, BookOpenText, Search } from 'lucide-react';
+import React, { useState, useSyncExternalStore } from 'react';
+import { gameState } from '../services/gameState';
 import { api } from '../services/api';
-
-const inputStyle: React.CSSProperties = {
-  flex: 1,
-  padding: '8px 12px',
-  background: '#0d1a0d',
-  color: '#ddd',
-  border: '1px solid #444',
-  borderRadius: 4,
-  fontSize: 14,
-  fontFamily: 'inherit',
-  outline: 'none',
-};
-
-const searchButtonStyle: React.CSSProperties = {
-  padding: '8px 16px',
-  background: '#44cc88',
-  color: '#fff',
-  border: 'none',
-  borderRadius: 4,
-  fontSize: 14,
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-};
-
-interface SearchResult {
-  query: string;
-  summary: string;
-  sources: { title: string; url: string; snippet: string }[];
-}
 
 interface Props {
   onClose: () => void;
 }
 
-export function ResearchTerminal({ onClose }: Props) {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
+const QUICK_QUERIES = [
+  '客户要求高吞吐低时延，vLLM 和 TensorRT-LLM 怎么选？',
+  '如果预算压在 20 万/月以内，推荐什么 GPU 配置？',
+  '客户追问高可用和流量峰值，应该怎么回答？',
+];
 
-  const handleSearch = async () => {
-    if (!query.trim()) return;
-    setLoading(true);
-    try {
-      const result = await api.research(query, 'player1', null);
-      setResults([{ query, ...result }, ...results]);
-      setQuery('');
-    } catch (_err) {
-      setResults([
-        { query, summary: 'Search failed. Is the server running?', sources: [] },
-        ...results,
-      ]);
+function useGameSnapshot() {
+  return useSyncExternalStore(gameState.subscribe, gameState.getSnapshot);
+}
+
+export function ResearchTerminal({ onClose }: Props) {
+  const snapshot = useGameSnapshot();
+  const mission = gameState.activeMission;
+  const session = snapshot.session;
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSearch = async (nextQuery: string) => {
+    if (!nextQuery.trim() || !snapshot.player) {
+      return;
     }
-    setLoading(false);
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await api.research(nextQuery, snapshot.player.id, gameState.currentMissionId);
+      gameState.recordResearch({
+        query: nextQuery,
+        summary: result.summary,
+        sources: result.sources,
+        timestamp: result.timestamp ?? Date.now(),
+      });
+      setQuery('');
+    } catch {
+      setError('Research request failed. Verify the backend and LLM connection.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div
-      style={{
-        width: 600,
-        maxHeight: '80vh',
-        background: '#1a2a1a',
-        color: '#ddd',
-        padding: 24,
-        borderRadius: 8,
-        overflow: 'auto',
-        border: '1px solid #333',
-      }}
-    >
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0, color: '#44cc88', fontSize: 20 }}>Research Terminal</h2>
-        <button
-          onClick={onClose}
-          style={{ background: 'none', border: 'none', color: '#888', fontSize: 20, cursor: 'pointer' }}
-        >
-          ✕
-        </button>
-      </div>
-
-      {/* Search input */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-          placeholder="Search AI infrastructure topics..."
-          style={inputStyle}
-        />
-        <button onClick={handleSearch} disabled={loading} style={{
-          ...searchButtonStyle,
-          opacity: loading ? 0.6 : 1,
-          cursor: loading ? 'default' : 'pointer',
-        }}>
-          {loading ? '...' : 'Search'}
-        </button>
-      </div>
-
-      {/* Results */}
-      {results.length === 0 && (
-        <div style={{ color: '#666', fontSize: 13, textAlign: 'center', padding: 24 }}>
-          Search for hardware specs, framework comparisons, deployment strategies...
+    <div className="grid gap-6 p-6 lg:grid-cols-[360px,1fr]">
+      <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+        <div className="flex items-center gap-2 text-sm font-medium text-slate-100">
+          <Search className="size-4 text-amber-300" />
+          Mission Query
         </div>
-      )}
-      {results.map((r, i) => (
-        <div key={i} style={{ background: '#0d1a0d', padding: 12, borderRadius: 4, marginBottom: 8 }}>
-          <div style={{ color: '#44cc88', fontSize: 12, marginBottom: 4 }}>Q: {r.query}</div>
-          <div style={{ fontSize: 13, lineHeight: 1.5 }}>{r.summary}</div>
-          {r.sources.length > 0 && (
-            <div style={{ marginTop: 8, fontSize: 11, color: '#888' }}>
-              Sources: {r.sources.map((s) => s.title).join(', ')}
+        <p className="mt-3 text-sm text-slate-400">
+          {mission
+            ? `Ground the next design choice for ${mission.clientName}.`
+            : 'Search the knowledge base for AI infra facts you can reuse in the pitch.'}
+        </p>
+
+        <div className="mt-5 space-y-3">
+          <textarea
+            className="min-h-32 w-full rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-amber-400/60"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Ask a precise question: budget trade-offs, domestic hardware, failover, framework fit..."
+            value={query}
+          />
+          <button
+            className="w-full rounded-2xl border border-amber-400/60 bg-amber-400/10 px-4 py-3 text-sm font-medium text-amber-100 hover:bg-amber-400/15"
+            disabled={loading}
+            onClick={() => handleSearch(query)}
+            type="button"
+          >
+            {loading ? 'Searching with LLM...' : 'Run Research Query'}
+          </button>
+          {error && <p className="text-sm text-amber-300">{error}</p>}
+        </div>
+
+        <div className="mt-6">
+          <p className="text-xs uppercase text-slate-500">Suggested prompts</p>
+          <div className="mt-3 space-y-2">
+            {QUICK_QUERIES.map((item) => (
+              <button
+                key={item}
+                className="w-full rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-left text-sm text-slate-300 hover:border-slate-600"
+                onClick={() => handleSearch(item)}
+                type="button"
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-medium text-slate-100">
+              <BookOpenText className="size-4 text-amber-300" />
+              Research Log
             </div>
-          )}
+            <p className="mt-1 text-sm text-slate-400">
+              Every query becomes reusable evidence for your next director review and client meeting.
+            </p>
+          </div>
+          <button
+            className="rounded-2xl border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500"
+            onClick={onClose}
+            type="button"
+          >
+            Close
+          </button>
         </div>
-      ))}
+
+        {(session?.researchEntries.length ?? 0) === 0 ? (
+          <div className="mt-6 rounded-3xl border border-dashed border-slate-800 px-5 py-10 text-center">
+            <p className="text-base font-medium text-slate-100">No research logged yet</p>
+            <p className="mt-2 text-sm text-slate-400">Ask one sharp question to create the evidence base for your proposal.</p>
+          </div>
+        ) : (
+          <div className="mt-6 space-y-4">
+            {session?.researchEntries.map((entry) => (
+              <article key={`${entry.query}-${entry.timestamp}`} className="rounded-3xl border border-slate-800 bg-slate-950/70 p-5">
+                <p className="text-xs uppercase text-amber-300">Query</p>
+                <h3 className="mt-2 text-base font-semibold text-slate-100">{entry.query}</h3>
+                <p className="mt-4 text-sm leading-6 text-slate-300">{entry.summary}</p>
+
+                <div className="mt-4">
+                  <p className="text-xs uppercase text-slate-500">Grounding Sources</p>
+                  <div className="mt-3 space-y-2">
+                    {entry.sources.map((source) => (
+                      <div key={`${entry.query}-${source.url}`} className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-medium text-slate-100">{source.title}</p>
+                          <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                            {source.url}
+                            <ArrowUpRight className="size-3" />
+                          </span>
+                        </div>
+                        <p className="mt-2 text-sm text-slate-400">{source.snippet}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

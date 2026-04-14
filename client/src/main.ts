@@ -4,6 +4,7 @@ import { OfficeScene } from './scenes/OfficeScene';
 import { GAME_WIDTH, GAME_HEIGHT } from './config';
 import { mountReactOverlay } from './ui/ReactOverlay';
 import { gameState } from './services/gameState';
+import './index.css';
 
 function createGame() {
   const game = new Phaser.Game({

@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { CircleDot, Send, ShieldAlert } from 'lucide-react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from '../services/api';
+import { gameState } from '../services/gameState';
 
 interface MeetingProps {
   missionId: string;
@@ -12,230 +14,193 @@ interface Turn {
   message: string;
 }
 
+function useGameSnapshot() {
+  return useSyncExternalStore(gameState.subscribe, gameState.getSnapshot);
+}
+
 export function MeetingUI({ missionId, proposalSummary, onClose }: MeetingProps) {
+  const snapshot = useGameSnapshot();
+  const session = snapshot.session;
+  const mission = gameState.activeMission;
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
-  const [satisfaction, setSatisfaction] = useState(50); // 0-100
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Auto-start meeting on mount
   useEffect(() => {
+    gameState.markMeetingStarted();
     api.startMeeting(missionId, proposalSummary)
-      .then(res => {
-        setTurns([{ role: 'client', message: res.message }]);
+      .then((response) => {
+        setTurns([{ role: 'client', message: response.message }]);
         setLoading(false);
       })
       .catch(() => {
-        setTurns([{ role: 'client', message: 'Failed to connect. Is the server running?' }]);
+        setTurns([{ role: 'client', message: 'Client meeting failed to start. Verify the backend and LLM connection.' }]);
         setLoading(false);
       });
-  }, []);
+  }, [missionId, proposalSummary]);
 
-  // Auto-scroll to bottom on new messages
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [turns, loading]);
 
   const handleSend = async () => {
-    if (!input.trim() || loading) return;
-    const playerMsg = input.trim();
+    if (!input.trim() || loading) {
+      return;
+    }
+
+    const playerMessage = input.trim();
+    setTurns((current) => [...current, { role: 'player', message: playerMessage }]);
     setInput('');
-    setTurns(prev => [...prev, { role: 'player', message: playerMsg }]);
+    setError(null);
     setLoading(true);
 
     try {
-      const res = await api.meetingRespond(missionId, playerMsg);
-      setTurns(prev => [...prev, { role: 'client', message: res.message }]);
-      // Slightly increase satisfaction for each successful exchange
-      setSatisfaction(prev => Math.min(100, prev + 5));
+      const response = await api.meetingRespond(missionId, playerMessage);
+      setTurns((current) => [...current, { role: 'client', message: response.message }]);
     } catch {
-      setTurns(prev => [...prev, { role: 'client', message: 'Connection error.' }]);
+      setError('The client did not respond. Retry after checking the connection.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  const satisfactionColor =
-    satisfaction >= 70 ? '#44cc88' : satisfaction >= 40 ? '#cccc44' : '#cc4444';
+  const handleComplete = async () => {
+    if (!snapshot.player || !session?.proposal) {
+      setError('Cannot score meeting without an active player and proposal.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      const outcome = await api.completeMeeting(
+        snapshot.player.id,
+        missionId,
+        session.proposal,
+        session.consultedNpcRoles,
+        session.directorReviewed,
+      );
+
+      gameState.completeMission(outcome, outcome.player);
+      onClose();
+    } catch {
+      setError('Scoring failed. The meeting transcript could not be evaluated.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <div
-      style={{
-        width: 700,
-        height: '80vh',
-        background: '#1a1a2e',
-        color: '#ddd',
-        padding: 24,
-        borderRadius: 8,
-        display: 'flex',
-        flexDirection: 'column',
-        border: '1px solid #333',
-      }}
-    >
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <h2 style={{ margin: 0, color: '#ff8844', fontSize: 20 }}>Client Meeting</h2>
-        <button
-          onClick={onClose}
-          style={{ background: 'none', border: 'none', color: '#888', fontSize: 20, cursor: 'pointer' }}
-        >
-          ✕
-        </button>
-      </div>
+    <div className="grid gap-6 p-6 lg:grid-cols-[1fr,280px]">
+      <section className="flex min-h-[70vh] flex-col rounded-3xl border border-slate-800 bg-slate-900/80">
+        <header className="border-b border-slate-800 px-5 py-4">
+          <p className="text-xs uppercase text-amber-300">Live Client Conversation</p>
+          <h3 className="mt-1 text-xl font-semibold text-slate-100">{mission?.clientName ?? 'Client'} challenge session</h3>
+          <p className="mt-1 text-sm text-slate-400">
+            Keep answers crisp, numerical, and tied to the customer’s risk profile.
+          </p>
+        </header>
 
-      {/* Satisfaction bar */}
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 11, color: '#888', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 1 }}>
-          Client Satisfaction
-        </div>
-        <div style={{ width: '100%', height: 8, background: '#333', borderRadius: 4, overflow: 'hidden' }}>
-          <div
-            style={{
-              width: `${satisfaction}%`,
-              height: '100%',
-              borderRadius: 4,
-              background: satisfactionColor,
-              transition: 'width 0.3s, background 0.3s',
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Chat area */}
-      <div style={{ flex: 1, overflowY: 'auto', marginBottom: 12, padding: '8px 4px' }}>
-        {turns.map((turn, i) => (
-          <div
-            key={i}
-            style={{
-              display: 'flex',
-              justifyContent: turn.role === 'client' ? 'flex-start' : 'flex-end',
-              marginBottom: 12,
-              alignItems: 'flex-start',
-            }}
-          >
-            {turn.role === 'client' && (
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '50%',
-                  background: '#ff8844',
-                  marginRight: 8,
-                  flexShrink: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 14,
-                  fontWeight: 'bold',
-                  color: '#fff',
-                }}
-              >
-                C
-              </div>
-            )}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+          {turns.map((turn, index) => (
             <div
-              style={{
-                maxWidth: '70%',
-                padding: '8px 12px',
-                borderRadius: 8,
-                background: turn.role === 'client' ? '#222244' : '#224422',
-                fontSize: 13,
-                lineHeight: 1.5,
-              }}
+              key={`${turn.role}-${index}`}
+              className={`flex ${turn.role === 'client' ? 'justify-start' : 'justify-end'}`}
             >
-              {turn.message}
-            </div>
-            {turn.role === 'player' && (
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '50%',
-                  background: '#ffcc00',
-                  marginLeft: 8,
-                  flexShrink: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 14,
-                  fontWeight: 'bold',
-                  color: '#000',
-                }}
-              >
-                P
+              <div className={`max-w-[80%] rounded-3xl border px-4 py-3 ${
+                turn.role === 'client'
+                  ? 'border-slate-700 bg-slate-950/80 text-slate-100'
+                  : 'border-amber-400/40 bg-amber-400/10 text-slate-100'
+              }`}>
+                <p className="mb-2 text-xs uppercase text-slate-500">{turn.role === 'client' ? 'Client' : 'You'}</p>
+                <p className="text-sm leading-6">{turn.message}</p>
               </div>
-            )}
-          </div>
-        ))}
-        {loading && (
-          <div style={{ color: '#888', fontStyle: 'italic', fontSize: 13, paddingLeft: 4 }}>
-            Client is thinking...
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
+            </div>
+          ))}
 
-      {/* End Meeting button after enough turns */}
-      {turns.length >= 4 && !loading && (
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
-          <button
-            onClick={() => {
-              window.dispatchEvent(new Event('meeting:complete'));
-              onClose();
-            }}
-            style={{
-              padding: '8px 20px',
-              background: '#44cc88',
-              border: 'none',
-              borderRadius: 4,
-              color: '#fff',
-              cursor: 'pointer',
-              fontSize: 13,
-              fontWeight: 'bold',
-            }}
-          >
-            End Meeting & Get Score
-          </button>
+          {loading && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-400">
+              Client is thinking through your last answer...
+            </div>
+          )}
+
+          <div ref={bottomRef} />
         </div>
-      )}
 
-      {/* Input */}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && handleSend()}
-          placeholder="Type your response..."
-          disabled={loading}
-          style={{
-            flex: 1,
-            padding: '8px 12px',
-            background: '#111122',
-            border: '1px solid #444',
-            borderRadius: 4,
-            color: '#ddd',
-            fontSize: 13,
-            outline: 'none',
-            opacity: loading ? 0.6 : 1,
-          }}
-        />
+        <div className="border-t border-slate-800 px-5 py-4">
+          <div className="flex gap-3">
+            <textarea
+              className="min-h-24 flex-1 rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-amber-400/60"
+              disabled={loading || submitting}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                  event.preventDefault();
+                  void handleSend();
+                }
+              }}
+              placeholder="Answer with numbers, trade-offs, and rollout logic. Ctrl/Cmd + Enter to send."
+              value={input}
+            />
+            <button
+              className="self-end rounded-2xl border border-amber-400/60 bg-amber-400/10 px-4 py-3 text-sm font-medium text-amber-100 hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={loading || submitting || !input.trim()}
+              onClick={() => void handleSend()}
+              type="button"
+            >
+              <span className="flex items-center gap-2">
+                <Send className="size-4" />
+                Send
+              </span>
+            </button>
+          </div>
+
+          {error && (
+            <p className="mt-3 text-sm text-amber-300">{error}</p>
+          )}
+        </div>
+      </section>
+
+      <aside className="space-y-4">
+        <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-100">
+            <CircleDot className="size-4 text-amber-300" />
+            Meeting Goals
+          </div>
+          <ul className="mt-4 space-y-2 text-sm text-slate-300">
+            <li className="rounded-2xl border border-slate-800 px-3 py-3">Defend the proposed hardware and framework with numbers.</li>
+            <li className="rounded-2xl border border-slate-800 px-3 py-3">Explain budget logic without sounding hand-wavy.</li>
+            <li className="rounded-2xl border border-slate-800 px-3 py-3">Answer objections directly and tie back to rollout risk.</li>
+          </ul>
+        </section>
+
+        <section className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-100">
+            <ShieldAlert className="size-4 text-amber-300" />
+            Challenge Prompts
+          </div>
+          <div className="mt-4 space-y-2 text-sm text-slate-300">
+            {(mission?.challengeQuestions ?? []).map((question) => (
+              <div key={question} className="rounded-2xl border border-slate-800 px-3 py-3">
+                {question}
+              </div>
+            ))}
+          </div>
+        </section>
+
         <button
-          onClick={handleSend}
-          disabled={loading}
-          style={{
-            padding: '8px 16px',
-            background: '#ff8844',
-            border: 'none',
-            borderRadius: 4,
-            color: '#fff',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            fontSize: 13,
-            opacity: loading ? 0.6 : 1,
-          }}
+          className="w-full rounded-2xl border border-amber-400/60 bg-amber-400/10 px-4 py-3 text-sm font-medium text-amber-100 hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={loading || submitting || turns.filter((turn) => turn.role === 'player').length < 2}
+          onClick={() => void handleComplete()}
+          type="button"
         >
-          Send
+          {submitting ? 'Scoring meeting...' : 'Finish Meeting and Get Score'}
         </button>
-      </div>
+      </aside>
     </div>
   );
 }

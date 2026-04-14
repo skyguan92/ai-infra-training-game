@@ -29,7 +29,7 @@ export function createResearchRouter(
         engine.logResearch(playerId, missionId, query);
       }
 
-      const result = await researchService.search(query);
+      const result = await researchService.search(query, missionId ?? null);
       res.json({
         query,
         summary: result.summary,

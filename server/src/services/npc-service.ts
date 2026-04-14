@@ -2,6 +2,7 @@ import type { LLMAdapter, LLMResponse, LLMStreamChunk } from './llm-adapter.js';
 import type { KnowledgeRetriever, SearchResult } from '../knowledge/retriever.js';
 import type { NPCRole, LLMMessage, LLMToolDefinition, DialogResponse } from '../types.js';
 import { NPC_PERSONAS } from '../data/npc-personas.js';
+import { buildMissionContext } from './mission-context.js';
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_HISTORY_MESSAGES = 20;
@@ -52,7 +53,7 @@ export class NPCService {
     const systemMessage: LLMMessage = {
       role: 'system',
       content: missionId
-        ? `${persona.systemPrompt}\n\n[Active Mission: ${missionId}]`
+        ? `${persona.systemPrompt}\n\n[Active Mission]\n${buildMissionContext(missionId)}`
         : persona.systemPrompt,
     };
 
@@ -68,7 +69,10 @@ export class NPCService {
     let response: LLMResponse;
     let rounds = 0;
 
-    response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL]);
+    response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL], {
+      temperature: 0.3,
+      maxTokens: 280,
+    });
     rounds++;
 
     while (response.toolCalls.length > 0 && rounds <= MAX_TOOL_ROUNDS) {
@@ -113,7 +117,10 @@ export class NPCService {
       }
 
       // Call LLM again with updated messages
-      response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL]);
+      response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL], {
+        temperature: 0.3,
+        maxTokens: 280,
+      });
       rounds++;
     }
 
@@ -163,7 +170,7 @@ export class NPCService {
     const systemMessage: LLMMessage = {
       role: 'system',
       content: missionId
-        ? `${persona.systemPrompt}\n\n[Active Mission: ${missionId}]`
+        ? `${persona.systemPrompt}\n\n[Active Mission]\n${buildMissionContext(missionId)}`
         : persona.systemPrompt,
     };
     const playerMsg: LLMMessage = { role: 'user', content: playerMessage };
@@ -174,7 +181,10 @@ export class NPCService {
     let response: LLMResponse;
     let rounds = 0;
 
-    response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL]);
+    response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL], {
+      temperature: 0.3,
+      maxTokens: 280,
+    });
     rounds++;
 
     while (response.toolCalls.length > 0 && rounds <= MAX_TOOL_ROUNDS) {
@@ -202,7 +212,10 @@ export class NPCService {
         }
       }
 
-      response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL]);
+      response = await this.llm.chatWithTools(messages, [SEARCH_DOCS_TOOL], {
+        temperature: 0.3,
+        maxTokens: 280,
+      });
       rounds++;
     }
 
@@ -217,7 +230,10 @@ export class NPCService {
     } else {
       // Stream the final response (no more tool calls)
       let fullContent = '';
-      for await (const chunk of this.llm.chatStream(messages, [], undefined)) {
+      for await (const chunk of this.llm.chatStream(messages, [], {
+        temperature: 0.3,
+        maxTokens: 280,
+      })) {
         if (chunk.type === 'content' && chunk.content) {
           fullContent += chunk.content;
           yield { type: 'token', data: chunk.content };

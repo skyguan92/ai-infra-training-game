@@ -17,6 +17,7 @@ import { KnowledgeRetriever } from './knowledge/retriever.js';
 import { NPCService } from './services/npc-service.js';
 import { ScoringService } from './services/scoring-service.js';
 import { ResearchService } from './services/research-service.js';
+import { MissionEvaluationService } from './services/mission-evaluation-service.js';
 import type { LLMAdapter } from './services/llm-adapter.js';
 
 import { createGameRouter } from './routes/game.js';
@@ -65,7 +66,8 @@ const retriever = new KnowledgeRetriever(docs);
 
 const npcService = new NPCService(llm, retriever);
 const scoringService = new ScoringService();
-const researchService = new ResearchService(llm);
+const evaluationService = new MissionEvaluationService(llm, scoringService);
+const researchService = new ResearchService(llm, retriever);
 
 // ── Express App ─────────────────────────────────────────────────────────────
 
@@ -82,8 +84,8 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/game', createGameRouter(engine));
 app.use('/api/dialog', createDialogRouter(npcService));
 app.use('/api/research', createResearchRouter(researchService, engine));
-app.use('/api/solution', createSolutionRouter(scoringService));
-app.use('/api/meeting', createMeetingRouter(llm));
+app.use('/api/solution', createSolutionRouter(scoringService, evaluationService));
+app.use('/api/meeting', createMeetingRouter(llm, engine, evaluationService));
 
 // ── Socket.IO ───────────────────────────────────────────────────────────────
 

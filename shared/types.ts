@@ -83,6 +83,15 @@ export interface ProposalEstimate {
   annualTCO: number;
 }
 
+export interface ProposalReview {
+  verdict: 'ready' | 'risky' | 'blocked';
+  headline: string;
+  positives: string[];
+  risks: string[];
+  nextSteps: string[];
+  revisedPitch: string;
+}
+
 // === Scoring ===
 
 export interface MissionScore {
@@ -94,6 +103,12 @@ export interface MissionScore {
   total: number;
   rating: Rating;
   feedback: string;
+}
+
+export interface MissionOutcome {
+  score: MissionScore;
+  strengths: string[];
+  risks: string[];
 }
 
 // === Dialog ===

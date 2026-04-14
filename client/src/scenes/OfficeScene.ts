@@ -19,14 +19,7 @@ export class OfficeScene extends Phaser.Scene {
   constructor() { super('OfficeScene'); }
 
   create() {
-    // Draw room outlines
-    for (const room of Object.values(ROOMS)) {
-      this.add.rectangle(room.x + room.width/2, room.y + room.height/2, room.width, room.height, room.color, 0.3)
-        .setStrokeStyle(2, 0x444444);
-      this.add.text(room.x + room.width/2, room.y + 15, room.label, {
-        fontSize: '14px', color: '#888888'
-      }).setOrigin(0.5);
-    }
+    this.drawOffice();
 
     // Place NPCs
     for (const config of NPC_CONFIGS) {
@@ -43,6 +36,12 @@ export class OfficeScene extends Phaser.Scene {
     } else {
       this.hud.update({ level: 1, title: 'Junior Consultant', exp: 0, expToNext: 100, chapter: 1, reputation: 0 });
     }
+    const unsubscribe = gameState.subscribe(() => {
+      if (gameState.player) {
+        this.hud.update(gameState.player);
+      }
+    });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, unsubscribe);
 
     // Create dialog box
     this.dialogBox = new DialogBox(this);
@@ -106,21 +105,79 @@ export class OfficeScene extends Phaser.Scene {
       this.dialogActive = false;
     });
 
-    // Listen for mission completion from meeting
-    window.addEventListener('meeting:complete', async () => {
-      try {
-        await gameState.advancePhase(); // to 'scored'
-        await gameState.refresh();
-        if (gameState.player) {
-          this.hud.update(gameState.player);
-        }
-      } catch (err) {
-        console.error('Mission completion error:', err);
-      }
-    });
-
     // Set world bounds
     this.physics.world.setBounds(0, 0, GAME_WIDTH, GAME_HEIGHT);
+  }
+
+  private drawOffice() {
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x020617);
+    this.add.tileSprite(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 20, GAME_WIDTH, GAME_HEIGHT, 'floor-tile').setAlpha(0.85);
+    this.add.rectangle(GAME_WIDTH / 2, 74, GAME_WIDTH - 80, 10, 0x0f172a, 0.95);
+    this.add.rectangle(GAME_WIDTH / 2, 74, GAME_WIDTH - 100, 2, 0x1d4ed8, 0.25);
+
+    for (const room of Object.values(ROOMS)) {
+      this.drawRoom(room);
+    }
+
+    this.add.image(150, 160, 'desk').setScale(1.25);
+    this.add.image(270, 160, 'desk').setScale(1.25);
+    this.add.image(390, 160, 'desk').setScale(1.25);
+    this.add.rectangle(150, 258, 120, 10, 0x0f172a, 0.7);
+    this.add.rectangle(270, 258, 120, 10, 0x0f172a, 0.7);
+    this.add.rectangle(390, 258, 120, 10, 0x0f172a, 0.7);
+    this.add.rectangle(210, 120, 140, 18, 0xe2e8f0, 0.9).setStrokeStyle(2, 0x334155);
+    this.add.text(210, 120, 'WIN THEM WITH NUMBERS', {
+      fontSize: '9px',
+      color: '#0f172a',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+
+    this.add.image(580, 170, 'server-rack').setScale(1.3);
+    this.add.image(620, 170, 'server-rack').setScale(1.3);
+    this.add.image(660, 170, 'server-rack').setScale(1.3);
+    this.add.image(820, 160, 'desk').setScale(1.2);
+    this.add.image(860, 160, 'desk').setScale(1.2);
+    this.add.rectangle(840, 120, 110, 18, 0x0f172a, 0.9).setStrokeStyle(1, 0x38bdf8, 0.4);
+    this.add.text(840, 120, 'RUNTIME LAB', {
+      fontSize: '10px',
+      color: '#38bdf8',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+
+    this.add.image(480, 470, 'meeting-table').setScale(2.5, 2.3);
+    this.add.rectangle(480, 440, 210, 24, 0xe2e8f0, 0.95).setStrokeStyle(2, 0x334155);
+    this.add.text(480, 440, 'CLIENT EXEC BRIEFING', {
+      fontSize: '10px',
+      color: '#0f172a',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+    this.add.rectangle(420, 525, 30, 18, 0x334155);
+    this.add.rectangle(540, 525, 30, 18, 0x334155);
+
+    this.add.image(82, 300, 'plant').setScale(1.2);
+    this.add.image(900, 300, 'plant').setScale(1.2);
+    this.add.image(320, 560, 'plant').setScale(1.1);
+    this.add.image(650, 560, 'plant').setScale(1.1);
+  }
+
+  private drawRoom(room: typeof ROOMS[keyof typeof ROOMS]) {
+    const roomFill = Phaser.Display.Color.ValueToColor(room.color).darken(20).color;
+    const roomAccent = Phaser.Display.Color.ValueToColor(room.color).brighten(10).color;
+    this.add.rectangle(
+      room.x + room.width / 2,
+      room.y + room.height / 2,
+      room.width,
+      room.height,
+      roomFill,
+      0.28,
+    ).setStrokeStyle(2, roomAccent, 0.4);
+
+    this.add.rectangle(room.x + room.width / 2, room.y + 12, room.width - 22, 20, 0x020617, 0.92);
+    this.add.text(room.x + room.width / 2, room.y + 12, room.label.toUpperCase(), {
+      fontSize: '12px',
+      color: '#94a3b8',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
   }
 
   update() {
@@ -157,9 +214,21 @@ export class OfficeScene extends Phaser.Scene {
       } catch { /* ignore */ }
     }
 
+    if (gameState.currentMissionId && npcRole !== 'director') {
+      gameState.recordConsultedNPC(npcRole);
+    }
+
     this.dialogBox.clearMessage();
+
+    const starterMessage =
+      npcRole === 'director'
+        ? gameState.currentMissionId
+          ? 'I have the brief. What should I focus on next before I face the client?'
+          : 'I am ready for the next client brief.'
+        : 'I need your most important advice for this client before I build the proposal.';
+
     try {
-      await api.chatNPCStream(npcRole, 'Hello!', gameState.currentMissionId, {
+      await api.chatNPCStream(npcRole, starterMessage, gameState.currentMissionId, {
         onToken: (token) => this.dialogBox.appendToken(token),
         onRefs: (refs) => this.dialogBox.showDocRefs(refs),
         onSuggestions: (suggestions) => this.dialogBox.showSuggestionTags(suggestions),
