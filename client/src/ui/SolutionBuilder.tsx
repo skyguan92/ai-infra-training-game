@@ -224,7 +224,17 @@ export function SolutionBuilder({ onClose }: Props) {
       {/* Action buttons */}
       <div style={{ display: 'flex', gap: 12, marginTop: 16 }}>
         <button style={buttonStyle}>Ask Director to Review</button>
-        <button style={{ ...buttonStyle, background: '#44cc88' }}>Submit to Client</button>
+        <button
+          style={{ ...buttonStyle, background: '#44cc88' }}
+          onClick={() => {
+            const proposalSummary = `Hardware: ${config.hardwareId} x${config.hardwareQuantity}, Framework: ${config.frameworkId}, Mode: ${config.deploymentMode}. ${config.highlights}`;
+            window.dispatchEvent(new CustomEvent('overlay:meeting', {
+              detail: { missionId: 'ch1_mission1', proposalSummary },
+            }));
+          }}
+        >
+          Submit to Client
+        </button>
       </div>
     </div>
   );
